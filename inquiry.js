@@ -18,6 +18,7 @@ const CYPHER_SYLLABI = {
     'Data Science': 'pdf/Data-Science.pdf',
     'Data Engineering': 'pdf/Data-Engineering.pdf',
     'Business Intelligence (BI) Analyst': 'pdf/Business-Analytics.pdf',
+    'Business Analytics': 'pdf/Business-Analytics.pdf',
     'Java Full Stack': 'pdf/Java-Full-Stack.pdf',
     'MERN Full Stack': 'pdf/Mern-Stack.pdf',
     'Workflow Automation': 'pdf/Workflow-Automation.pdf',
@@ -108,25 +109,42 @@ document.addEventListener('DOMContentLoaded', () => {
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), 25000);
             let confirmed = false;
+            let submittedWithoutConfirmation = false;
             try {
                 const response = await fetch(CYPHER_INQUIRY_ENDPOINT, { method: 'POST', body: payload, signal: controller.signal, redirect: 'follow' });
                 if (!response.ok || response.type === 'opaque') throw new Error('unconfirmed');
                 if (!isInquirySuccess(await response.text())) throw new Error('unconfirmed');
                 confirmed = true;
             } catch {
-                showStatus('We could not confirm your submission. Your details are still here. Please call +91 9977784536 before trying again.', 'error');
+                // Google Apps Script may accept a cross-origin form POST but not expose a readable response on some mobile browsers.
+                // Send one no-CORS fallback so the lead can still reach the existing sheet endpoint, then never block the syllabus download.
+                try {
+                    await fetch(CYPHER_INQUIRY_ENDPOINT, { method: 'POST', body: payload, mode: 'no-cors', keepalive: true });
+                    submittedWithoutConfirmation = true;
+                } catch {
+                    submittedWithoutConfirmation = false;
+                }
             } finally {
                 clearTimeout(timer); submitting = false; button.textContent = label; button.disabled = false;
                 if (close) close.disabled = false;
                 if (form === syllabusForm) form.elements.course.disabled = false;
                 form.removeAttribute('aria-busy');
             }
-            if (!confirmed) return;
+            if (!confirmed && form !== syllabusForm) {
+                showStatus('We could not confirm your submission. Your details are still here. Please call +91 9977784536 before trying again.', 'error');
+                return;
+            }
             if (form === syllabusForm) {
                 form.dataset.confirmed = 'true'; button.disabled = true;
                 const download = form.querySelector('.syllabus-download-again');
                 download.href = selectedPdf; download.download = selectedPdf.split('/').pop(); download.hidden = false;
-                showStatus('Thank you! Your details have been submitted and your syllabus download is starting. If it does not start, use the download button below.', 'success');
+                if (confirmed) {
+                    showStatus('Thank you! Your details have been submitted and your syllabus download is starting. If it does not start, use the download button below.', 'success');
+                } else if (submittedWithoutConfirmation) {
+                    showStatus('Your syllabus download is starting. We sent your details, but Google did not return a confirmation. If needed, our team can verify your request at +91 9977784536.', 'success');
+                } else {
+                    showStatus('Your syllabus download is starting. We could not reach the inquiry service, so please contact +91 9977784536 if you would like a callback.', 'success');
+                }
                 download.click();
             } else {
                 showStatus('Thank you! Your inquiry has been submitted. Our team will contact you about your selected course.', 'success'); form.reset();
